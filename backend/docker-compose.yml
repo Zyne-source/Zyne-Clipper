@@ -1,0 +1,17 @@
+services:
+  zyne-api:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      ZYNE_API_KEY: ${ZYNE_API_KEY:?Set ZYNE_API_KEY in the environment}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_DEVICE: cpu
+      WHISPER_COMPUTE_TYPE: int8
+      DATA_DIR: /data
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-1073741824}
+    volumes:
+      - zyne-data:/data
+volumes:
+  zyne-data:
