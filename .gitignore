@@ -1,0 +1,11 @@
+.dart_tool/
+.packages
+.pub/
+build/
+.gradle/
+.idea/
+.vscode/
+__pycache__/
+*.pyc
+.env
+backend/data/
