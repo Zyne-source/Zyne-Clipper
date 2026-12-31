@@ -1,7 +1,8 @@
 import json, os, re, shutil, subprocess, uuid
 from pathlib import Path
+from urllib.parse import urlparse
 from typing import Any
-from fastapi import FastAPI, UploadFile, File, BackgroundTasks, Header, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from openai import OpenAI
@@ -174,9 +175,16 @@ def health():
 async def create_job(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    source_url: str | None = Form(default=None),
     x_api_key: str | None = Header(default=None)
 ):
     authorize(x_api_key)
+    if source_url:
+        parsed = urlparse(source_url.strip())
+        allowed_hosts = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtu.be"}
+        if parsed.scheme != "https" or parsed.hostname not in allowed_hosts:
+            raise HTTPException(status_code=400, detail="Masukkan tautan YouTube HTTPS yang valid.")
+        source_url = source_url.strip()[:500]
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in {".mp4", ".mov", ".mkv", ".webm", ".m4v"}:
         raise HTTPException(status_code=415, detail="Format video tidak didukung.")
@@ -195,7 +203,7 @@ async def create_job(
         raise
     finally:
         await file.close()
-    JOBS[job_id] = {"id": job_id, "status": "queued", "message": "Video diterima; antrean dimulai."}
+    JOBS[job_id] = {"id": job_id, "status": "queued", "message": "Video diterima; antrean dimulai.", "source_url": source_url}
     background_tasks.add_task(process_job, job_id, target)
     return JOBS[job_id]
 
