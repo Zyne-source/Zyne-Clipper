@@ -31,8 +31,10 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final _apiController = TextEditingController();
   final _keyController = TextEditingController();
+  final _youtubeController = TextEditingController();
   final _dio = Dio(BaseOptions(connectTimeout: const Duration(seconds: 30), receiveTimeout: const Duration(minutes: 10)));
   String? _videoPath, _videoName, _jobId, _downloadUrl;
+  List<Map<String, dynamic>> _clips = [];
   String _status = 'Pilih video untuk memulai';
   bool _busy = false;
   double? _progress;
@@ -46,6 +48,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _poller?.cancel();
     _apiController.dispose();
     _keyController.dispose();
+    _youtubeController.dispose();
     super.dispose();
   }
 
@@ -69,7 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _videoPath = result.files.single.path;
       _videoName = result.files.single.name;
-      _jobId = null; _downloadUrl = null; _status = 'Video siap diunggah'; _progress = null;
+      _jobId = null; _downloadUrl = null; _clips = []; _status = 'Video siap diunggah'; _progress = null;
     });
   }
 
@@ -80,7 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() { _busy = true; _status = 'Mengunggah video…'; _progress = null; });
     try {
       final response = await _dio.post('$_base/jobs',
-        data: FormData.fromMap({'file': await MultipartFile.fromFile(_videoPath!, filename: _videoName)}),
+        data: FormData.fromMap({'file': await MultipartFile.fromFile(_videoPath!, filename: _videoName), 'source_url': _youtubeController.text.trim()}),
         options: _headers.copyWith(contentType: 'multipart/form-data'),
         onSendProgress: (sent, total) { if (total > 0 && mounted) setState(() => _progress = sent / total); },
       );
@@ -102,21 +105,21 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       setState(() {
         _status = data['message']?.toString() ?? state;
-        if (state == 'completed') { _downloadUrl = data['download_url']?.toString(); _busy = false; _poller?.cancel(); }
+        if (state == 'completed') { _downloadUrl = data['download_url']?.toString(); _clips = List<Map<String, dynamic>>.from((data['clips'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map))); _busy = false; _poller?.cancel(); }
         if (state == 'failed') { _busy = false; _poller?.cancel(); }
       });
     } catch (e) { if (mounted) setState(() => _status = 'Memeriksa server: $e'); }
   }
 
-  Future<void> _download() async {
-    if (_downloadUrl == null) return;
+  Future<void> _download(String? relativeUrl, int index) async {
+    if (relativeUrl == null) return;
     try {
-      final url = _downloadUrl!.startsWith('http') ? _downloadUrl! : '$_base$_downloadUrl';
+      final url = relativeUrl.startsWith('http') ? relativeUrl : '$_base$relativeUrl';
       final dir = Directory('/storage/emulated/0/Download');
       if (!await dir.exists()) await dir.create(recursive: true);
-      final path = '${dir.path}/ZyneClip_${DateTime.now().millisecondsSinceEpoch}.mp4';
+      final path = '${dir.path}/ZyneClip_${index}_${DateTime.now().millisecondsSinceEpoch}.mp4';
       await _dio.download(url, path, options: _headers);
-      _show('Video tersimpan di folder Download.');
+      _show('Clip $index tersimpan di folder Download.');
     } catch (e) { _show('Unduhan gagal: $e'); }
   }
 
@@ -151,6 +154,25 @@ class _HomeScreenState extends State<HomeScreen> {
             ])),
             const Icon(Icons.add_circle_outline_rounded, color: Colors.white70),
           ]))),
+      const SizedBox(height: 14),
+      TextField(
+        controller: _youtubeController,
+        enabled: !_busy,
+        keyboardType: TextInputType.url,
+        decoration: InputDecoration(
+          labelText: 'Link YouTube (opsional)',
+          hintText: 'https://youtu.be/...',
+          prefixIcon: const Icon(Icons.link_rounded),
+          filled: true,
+          fillColor: const Color(0xFF121522),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+        ),
+      ),
+      const SizedBox(height: 6),
+      const Text(
+        'Link hanya disimpan sebagai referensi. Untuk memproses video YouTube, unggah file sumber asli yang kamu miliki atau berizin untuk digunakan.',
+        style: TextStyle(color: Colors.white38, fontSize: 11, height: 1.45),
+      ),
       const SizedBox(height: 16),
       FilledButton.icon(onPressed: _busy ? null : _start, icon: const Icon(Icons.auto_awesome_rounded),
         label: Text(_busy ? 'SEDANG DIPROSES' : 'BUAT CLIP OTOMATIS'),
@@ -162,7 +184,34 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 10), Text(_status),
           if (_progress != null) ...[const SizedBox(height: 12), LinearProgressIndicator(value: _progress, color: const Color(0xFF9B7BFF))],
           if (_busy && _progress == null) ...[const SizedBox(height: 12), const LinearProgressIndicator()],
-          if (_downloadUrl != null) ...[const SizedBox(height: 14), FilledButton.icon(onPressed: _download, icon: const Icon(Icons.download_rounded), label: const Text('SIMPAN HASIL MP4'))],
+          if (_clips.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const Text('HASIL KLIP', style: TextStyle(color: Color(0xFFA78BFA), fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            ..._clips.asMap().entries.map((entry) {
+              final index = entry.key;
+              final clip = entry.value;
+              final score = clip["score"] ?? 0;
+              final reason = clip["reason"]?.toString() ?? "AI highlight";
+              final url = clip["url"]?.toString();
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: const Color(0xFF191B29), borderRadius: BorderRadius.circular(14)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('CLIP ${index + 1} • ${score}/100', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFC4B5FD))),
+                  const SizedBox(height: 4),
+                  Text(reason, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                  const SizedBox(height: 8),
+                  SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                    onPressed: () => _download(url, index + 1),
+                    icon: const Icon(Icons.download_rounded),
+                    label: Text('SIMPAN CLIP ${index + 1}'),
+                  )),
+                ]),
+              );
+            }),
+          ],
         ])),
       const SizedBox(height: 18),
       const Text('Video diunggah ke server yang kamu konfigurasi. Gunakan hanya video yang kamu miliki atau punya izin untuk diproses.', style: TextStyle(color: Colors.white38, fontSize: 11, height: 1.5)),
