@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "app/**"
+      - "backend/**"
+      - "README.md"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
@@ -29,6 +31,17 @@ jobs:
           cache: true
       - name: Generate Android project
         run: flutter create --platforms=android --org com.zyne --project-name zyne_clipper mobile
+      - name: Install Android API 36
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36"
+      - name: Set Android compile SDK
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("mobile/android/app/build.gradle.kts")
+          s = p.read_text()
+          s = s.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
+          p.write_text(s)
+          PY
       - name: Install app source
         run: |
           cp app/pubspec.yaml mobile/pubspec.yaml
